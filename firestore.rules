@@ -1,0 +1,222 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Shared Security Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Entity Validation Helpers ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('phoneNumber' in data) || (data.phoneNumber is string && data.phoneNumber.size() <= 24)) &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             data.loyaltyPoints is int && data.loyaltyPoints >= 0 && data.loyaltyPoints <= 1000000 &&
+             data.totalBookings is int && data.totalBookings >= 0 && data.totalBookings <= 100000 &&
+             (!('preferredVolume' in data) || (data.preferredVolume is number && data.preferredVolume >= 0 && data.preferredVolume <= 1)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidBooking(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.serviceIds is list && data.serviceIds.size() >= 1 && data.serviceIds.size() <= 15 &&
+             data.serviceIds[0] is string &&
+             data.serviceSummary is string && data.serviceSummary.size() >= 1 && data.serviceSummary.size() <= 300 &&
+             data.categoryName is string && data.categoryName.size() >= 1 && data.categoryName.size() <= 80 &&
+             data.specialistId is string && data.specialistId.size() >= 1 && data.specialistId.size() <= 64 &&
+             data.specialistName is string && data.specialistName.size() >= 1 && data.specialistName.size() <= 80 &&
+             data.appointmentDate is string && data.appointmentDate.size() >= 8 && data.appointmentDate.size() <= 16 &&
+             data.dateDisplay is string && data.dateDisplay.size() >= 1 && data.dateDisplay.size() <= 64 &&
+             data.startTimeLabel is string && data.startTimeLabel.size() >= 1 && data.startTimeLabel.size() <= 32 &&
+             data.endTimeLabel is string && data.endTimeLabel.size() >= 1 && data.endTimeLabel.size() <= 32 &&
+             data.totalDurationMinutes is int && data.totalDurationMinutes >= 15 && data.totalDurationMinutes <= 720 &&
+             data.originalPrice is int && data.originalPrice >= 0 && data.originalPrice <= 100000 &&
+             data.discountAmount is int && data.discountAmount >= 0 && data.discountAmount <= 100000 &&
+             data.totalPrice is int && data.totalPrice >= 0 && data.totalPrice <= 100000 &&
+             data.bestiesIncluded is bool &&
+             (!('friendName' in data) || (data.friendName is string && data.friendName.size() <= 80)) &&
+             data.loyaltyPointsEarned is int && data.loyaltyPointsEarned >= 0 && data.loyaltyPointsEarned <= 10000 &&
+             data.status in ['CONFIRMED', 'COMPLETED', 'CANCELLED'] &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidNotification(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+             data.type in ['BOOKING_CONFIRMED', 'SESSION_REMINDER', 'LOYALTY_REWARD', 'BESTIES_OFFER', 'BOOKING_CANCELLED', 'BOOKING_COMPLETED'] &&
+             (!('bookingId' in data) || (data.bookingId is string && data.bookingId.size() <= 128)) &&
+             (!('scheduledLabel' in data) || (data.scheduledLabel is string && data.scheduledLabel.size() <= 80)) &&
+             data.readFlag is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMusicTrack(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             (!('artist' in data) || (data.artist is string && data.artist.size() <= 120)) &&
+             data.contentUri is string && data.contentUri.size() >= 1 && data.contentUri.size() <= 1000 &&
+             data.durationSec is int && data.durationSec >= 0 && data.durationSec <= 36000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // --- User Profile Collection ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'loyaltyPoints', 'totalBookings', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'phoneNumber', 'email', 'loyaltyPoints', 'totalBookings', 'preferredVolume', 'createdAt', 'updatedAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidUserProfile(incoming()) &&
+                       isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phoneNumber', 'email', 'loyaltyPoints', 'totalBookings', 'preferredVolume', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- Bookings Subcollection ---
+      match /bookings/{bookingId} {
+        allow get: if isOwner(userId) && isValidId(bookingId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bookingId) &&
+                         incoming().userId == userId &&
+                         incoming().status == 'CONFIRMED' &&
+                         incoming().keys().hasAll([
+                           'userId', 'serviceIds', 'serviceSummary', 'categoryName',
+                           'specialistId', 'specialistName', 'appointmentDate', 'dateDisplay',
+                           'startTimeLabel', 'endTimeLabel', 'totalDurationMinutes',
+                           'originalPrice', 'discountAmount', 'totalPrice',
+                           'bestiesIncluded', 'loyaltyPointsEarned', 'status',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'serviceIds', 'serviceSummary', 'categoryName',
+                           'specialistId', 'specialistName', 'appointmentDate', 'dateDisplay',
+                           'startTimeLabel', 'endTimeLabel', 'totalDurationMinutes',
+                           'originalPrice', 'discountAmount', 'totalPrice',
+                           'bestiesIncluded', 'friendName', 'loyaltyPointsEarned', 'status', 'notes',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidBooking(incoming());
+
+        // Action-based update with terminal state locking: COMPLETED/CANCELLED bookings cannot mutate
+        allow update: if isSignedIn() &&
+                         isValidBooking(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(bookingId) &&
+                         existing().status == 'CONFIRMED' &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         (
+                           (incoming().status in ['COMPLETED', 'CANCELLED'] &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
+                           (incoming().status == 'CONFIRMED' &&
+                            incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'updatedAt']))
+                         );
+
+        allow delete: if isOwner(userId) && isValidId(bookingId);
+      }
+
+      // --- Notifications Subcollection ---
+      match /notifications/{notificationId} {
+        allow get: if isOwner(userId) && isValidId(notificationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(notificationId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'body', 'type', 'readFlag', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'body', 'type', 'bookingId', 'scheduledLabel', 'readFlag', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidNotification(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidNotification(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(notificationId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['readFlag', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(notificationId);
+      }
+
+      // --- Salon Music Tracks Subcollection ---
+      match /music_tracks/{trackId} {
+        allow get: if isOwner(userId) && isValidId(trackId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(trackId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'contentUri', 'durationSec', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'artist', 'contentUri', 'durationSec', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidMusicTrack(incoming());
+
+        allow update: if isSignedIn() &&
+                         isValidMusicTrack(incoming()) &&
+                         isOwner(userId) &&
+                         isValidId(trackId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'artist', 'durationSec', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(trackId);
+      }
+    }
+  }
+}

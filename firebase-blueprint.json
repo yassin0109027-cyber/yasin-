@@ -1,0 +1,107 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Salon client profile including loyalty points, booking counters, and ambient music volume.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Client display name" },
+        "phoneNumber": { "type": "string", "description": "Client phone number for salon booking confirmation" },
+        "email": { "type": "string", "description": "Optional client email from Google Sign-In" },
+        "loyaltyPoints": { "type": "integer", "description": "Accumulated loyalty points" },
+        "totalBookings": { "type": "integer", "description": "Lifetime confirmed bookings count" },
+        "preferredVolume": { "type": "number", "description": "Preferred salon music volume (0.0 to 1.0)" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "displayName", "loyaltyPoints", "totalBookings", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Beauty salon appointment with auto-calculated continuous duration, specialist choice, and optional Besties Offer.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "serviceIds": { "type": "array", "description": "Selected service IDs (max 15)" },
+        "serviceSummary": { "type": "string", "description": "Arabic display summary of selected services" },
+        "categoryName": { "type": "string", "description": "Primary service category name" },
+        "specialistId": { "type": "string", "description": "Chosen specialist ID" },
+        "specialistName": { "type": "string", "description": "Chosen specialist display name" },
+        "appointmentDate": { "type": "string", "description": "ISO date yyyy-MM-dd" },
+        "dateDisplay": { "type": "string", "description": "Arabic formatted date label" },
+        "startTimeLabel": { "type": "string", "description": "Formatted appointment start time" },
+        "endTimeLabel": { "type": "string", "description": "Auto-calculated formatted end time" },
+        "totalDurationMinutes": { "type": "integer", "description": "Sum of all selected service durations in minutes" },
+        "originalPrice": { "type": "integer", "description": "Subtotal before discounts" },
+        "discountAmount": { "type": "integer", "description": "Total discount applied (bridal/besties)" },
+        "totalPrice": { "type": "integer", "description": "Final payable price" },
+        "bestiesIncluded": { "type": "boolean", "description": "Whether Besties dual booking discount is applied" },
+        "friendName": { "type": "string", "description": "Optional friend or sister name for Besties booking" },
+        "loyaltyPointsEarned": { "type": "integer", "description": "Points awarded for this booking" },
+        "status": { "type": "string", "enum": ["CONFIRMED", "COMPLETED", "CANCELLED"], "description": "Booking lifecycle status" },
+        "notes": { "type": "string", "description": "Optional client notes" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+      },
+      "required": [
+        "userId", "serviceIds", "serviceSummary", "categoryName",
+        "specialistId", "specialistName", "appointmentDate", "dateDisplay",
+        "startTimeLabel", "endTimeLabel", "totalDurationMinutes",
+        "originalPrice", "discountAmount", "totalPrice",
+        "bestiesIncluded", "loyaltyPointsEarned", "status",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SalonNotification": {
+      "title": "SalonNotification",
+      "description": "Detailed session reminders, booking confirmations, and loyalty reward alerts.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Notification headline" },
+        "body": { "type": "string", "description": "Detailed session or reward message" },
+        "type": { "type": "string", "enum": ["BOOKING_CONFIRMED", "SESSION_REMINDER", "LOYALTY_REWARD", "BESTIES_OFFER", "BOOKING_CANCELLED", "BOOKING_COMPLETED"] },
+        "bookingId": { "type": "string", "description": "Optional linked booking document ID" },
+        "scheduledLabel": { "type": "string", "description": "Optional appointment schedule label" },
+        "readFlag": { "type": "boolean", "description": "Whether the notification has been read" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "body", "type", "readFlag", "createdAt", "updatedAt"]
+    },
+    "MusicTrack": {
+      "title": "MusicTrack",
+      "description": "User-selected local audio track metadata for the salon music playlist.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "title": { "type": "string", "description": "Track title" },
+        "artist": { "type": "string", "description": "Optional artist or playlist tag" },
+        "contentUri": { "type": "string", "description": "SAF persistable content URI string" },
+        "durationSec": { "type": "integer", "description": "Track duration in seconds" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()" }
+      },
+      "required": ["userId", "title", "contentUri", "durationSec", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user salon profile and loyalty points balance."
+    },
+    "/users/{userId}/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "User's booked salon appointments."
+    },
+    "/users/{userId}/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/SalonNotification" },
+      "description": "User's detailed appointment and loyalty notifications."
+    },
+    "/users/{userId}/music_tracks/{trackId}": {
+      "schema": { "$ref": "#/entities/MusicTrack" },
+      "description": "User's custom salon music playlist entries."
+    }
+  }
+}
